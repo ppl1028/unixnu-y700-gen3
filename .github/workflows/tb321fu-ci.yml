@@ -1,6 +1,6 @@
 # 本机 TB321FU（ZUXOS 1.5.10.184 / Android 16）的 macOS 移植 CI
 # 只做 Windows 上做不了的那一半：编 UEFI 固件 + 组 stage 1 的 boot 镜像。
-# 产物和解密后的日志都推到 ci-out 分支，本机直接拉。
+# 产物和日志都推到 ci-out 分支，本机直接拉。
 name: tb321fu-ci
 
 on:
@@ -31,74 +31,85 @@ jobs:
 
       - name: 依赖
         run: |
-          set -eo pipefail
           mkdir -p logs out publish
-          brew install llvm lld dtc cmake ninja nasm mtools coreutils 2>&1 | tee logs/brew.log
-          brew list --versions llvm dtc cmake ninja nasm mtools | tee -a logs/brew.log
+          exec > >(tee -a logs/brew.log) 2>&1
+          set -exo pipefail
+          brew install llvm lld dtc cmake ninja nasm mtools coreutils
+          brew list --versions llvm dtc cmake ninja nasm mtools
 
       - name: 取树
         run: |
-          set -eo pipefail
+          mkdir -p logs
+          exec > >(tee -a logs/trees.log) 2>&1
+          set -exo pipefail
           pin=$(python3 -c 'import tomllib;print(tomllib.load(open("device/upstream.toml","rb"))["unixnu"]["commit"])')
           upin=$(python3 -c 'import tomllib;print(tomllib.load(open("device/upstream.toml","rb"))["uefi"]["commit"])')
-          echo "unixnu $pin / uefi $upin" | tee logs/trees.log
-          git clone --filter=blob:none https://github.com/UniXNU/UniXNU.git UniXNU 2>&1 | tee -a logs/trees.log
-          git -C UniXNU checkout "$pin" 2>&1 | tee -a logs/trees.log
-          git -C UniXNU submodule update --init --recursive --depth 1 2>&1 | tee -a logs/trees.log
-          git clone https://github.com/UniXNU/uefi-sheng.git uefi-sheng 2>&1 | tee -a logs/trees.log
-          git -C uefi-sheng checkout "$upin" 2>&1 | tee -a logs/trees.log
-          git -C uefi-sheng submodule update --init --recursive --depth 1 2>&1 | tee -a logs/trees.log
-          git -C uefi-sheng rev-parse --short HEAD | tee -a logs/trees.log
+          echo "unixnu $pin / uefi $upin"
+          git clone --filter=blob:none https://github.com/UniXNU/UniXNU.git UniXNU
+          git -C UniXNU checkout "$pin"
+          git -C UniXNU submodule update --init --recursive --depth 1
+          git clone https://github.com/UniXNU/uefi-sheng.git uefi-sheng
+          git -C uefi-sheng checkout "$upin"
+          git -C uefi-sheng submodule update --init --recursive --depth 1
+          git -C uefi-sheng rev-parse --short HEAD
 
       - name: 取本机 DTB
         run: |
-          set -eo pipefail
+          mkdir -p logs
+          exec > >(tee -a logs/dtb.log) 2>&1
+          set -exo pipefail
           mkdir -p device/.cache/firmware/dtb
-          if [ -f device/.cache/firmware/dtb/006.dtb ]; then
-            echo "仓库里已有 006.dtb" | tee logs/dtb.log
-          else
-            curl -fsSL 'https://aka.doubaocdn.com/s/PbbAXlSvBm' -o "$RUNNER_TEMP/dtb.b64"
-            base64 --decode "$RUNNER_TEMP/dtb.b64" > device/.cache/firmware/dtb/006.dtb
-            echo "006.dtb 来自本机上传" | tee logs/dtb.log
-          fi
-          shasum -a 256 device/.cache/firmware/dtb/006.dtb | tee -a logs/dtb.log
-          test "$(shasum -a 256 device/.cache/firmware/dtb/006.dtb | cut -d' ' -f1)" = "5a371e2f7bf02524113457ff42f134798f1390da880f44632278ab7c1d66bf5b" | tee -a logs/dtb.log
+          code=$(curl -sSL -A 'Mozilla/5.0' -w '%{http_code}' -o "$RUNNER_TEMP/dtb.b64" 'https://aka.doubaocdn.com/s/PbbAXlSvBm')
+          echo "http $code bytes $(wc -c < "$RUNNER_TEMP/dtb.b64")"
+          test "$code" = 200
+          python3 -c 'import base64,sys;open(sys.argv[2],"wb").write(base64.b64decode(open(sys.argv[1],"rb").read()))' "$RUNNER_TEMP/dtb.b64" device/.cache/firmware/dtb/006.dtb
+          shasum -a 256 device/.cache/firmware/dtb/006.dtb
+          test "$(shasum -a 256 device/.cache/firmware/dtb/006.dtb | cut -d' ' -f1)" = "5a371e2f7bf02524113457ff42f134798f1390da880f44632278ab7c1d66bf5b"
 
       - name: 改 pin
         run: |
-          set -eo pipefail
-          python3 device/.github/ci/patch-pins.py 2>&1 | tee logs/pins.log
+          mkdir -p logs
+          exec > >(tee -a logs/pins.log) 2>&1
+          set -exo pipefail
+          python3 device/.github/ci/patch-pins.py
 
       - name: local.toml
         run: |
           set -eo pipefail
           printf '[[source]]\nkind = "refer"\nname = "edk2"\nlocal = "../uefi-sheng/Mu_Basecore"\n' > device/local.toml
+          cat device/local.toml
 
       - name: 编固件
         run: |
-          set -eo pipefail
+          mkdir -p logs
+          exec > >(tee -a logs/firmware.log) 2>&1
+          set -exo pipefail
           export CLANG_BIN="$(brew --prefix llvm)/bin"
-          ls "$CLANG_BIN" | head -40 | tee logs/clang.log
+          ls "$CLANG_BIN" | head -40
           python3 device/scripts/build-tb321fu-firmware.py \
             --unixnu "$PWD/UniXNU" --uefi "$PWD/uefi-sheng" \
-            --record "$PWD/out/firmware" --revision "ci-${{ github.run_number }}" 2>&1 | tee logs/firmware.log
+            --record "$PWD/out/firmware" --revision "ci-${{ github.run_number }}"
 
       - name: AVB 测试键
         run: |
-          set -eo pipefail
+          mkdir -p logs
+          exec > >(tee -a logs/avb.log) 2>&1
+          set -exo pipefail
           curl -fsSL 'https://android.googlesource.com/platform/external/avb/+/refs/heads/main/test/data/testkey_rsa4096.pem?format=TEXT' \
-            | base64 --decode > avb-testkey.pem
-          openssl rsa -in avb-testkey.pem -check -noout 2>&1 | tee logs/avb.log
+            | python3 -c 'import base64,sys;sys.stdout.buffer.write(base64.b64decode(sys.stdin.buffer.read()))' > avb-testkey.pem
+          openssl rsa -in avb-testkey.pem -check -noout
 
       - name: 组 boot.img
         run: |
-          set -eo pipefail
+          mkdir -p logs
+          exec > >(tee -a logs/bootimg.log) 2>&1
+          set -exo pipefail
           python3 device/scripts/build-tb321fu-bootimg.py \
             --unixnu "$PWD/UniXNU" --uefi "$PWD/uefi-sheng" \
             --firmware "$PWD/out/firmware" --ramdisk none \
-            --avb-key "$PWD/avb-testkey.pem" --out "$PWD/out/boot.img" 2>&1 | tee logs/bootimg.log
+            --avb-key "$PWD/avb-testkey.pem" --out "$PWD/out/boot.img"
           gzip -9 -c out/boot.img > out/boot.img.gz
-          ls -l out/boot.img out/boot.img.gz | tee -a logs/bootimg.log
+          ls -l out/boot.img out/boot.img.gz
 
       - name: 发布
         if: always()
