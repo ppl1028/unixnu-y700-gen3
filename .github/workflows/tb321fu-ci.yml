@@ -1,0 +1,117 @@
+# 本机 TB321FU（ZUXOS 1.5.10.184 / Android 16）的 macOS 移植 CI
+# 只做 Windows 上做不了的那一半：编 UEFI 固件 + 组 stage 1 的 boot 镜像。
+# 产物和解密后的日志都推到 ci-out 分支，本机直接拉。
+name: tb321fu-ci
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.ci-trigger']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tb321fu-ci
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: device
+          persist-credentials: false
+          submodules: false
+
+      - name: 依赖
+        run: |
+          set -eo pipefail
+          mkdir -p logs out publish
+          brew install age llvm lld dtc cmake ninja nasm mtools coreutils 2>&1 | tee logs/brew.log
+          brew list --versions age llvm dtc cmake ninja nasm mtools | tee -a logs/brew.log
+
+      - name: 取树
+        run: |
+          set -eo pipefail
+          pin=$(python3 -c 'import tomllib;print(tomllib.load(open("device/upstream.toml","rb"))["unixnu"]["commit"])')
+          upin=$(python3 -c 'import tomllib;print(tomllib.load(open("device/upstream.toml","rb"))["uefi"]["commit"])')
+          echo "unixnu $pin / uefi $upin" | tee logs/trees.log
+          git clone --filter=blob:none https://github.com/UniXNU/UniXNU.git UniXNU 2>&1 | tee -a logs/trees.log
+          git -C UniXNU checkout "$pin" 2>&1 | tee -a logs/trees.log
+          git -C UniXNU submodule update --init --recursive --depth 1 2>&1 | tee -a logs/trees.log
+          git clone https://github.com/UniXNU/uefi-sheng.git uefi-sheng 2>&1 | tee -a logs/trees.log
+          git -C uefi-sheng checkout "$upin" 2>&1 | tee -a logs/trees.log
+          git -C uefi-sheng submodule update --init --recursive --depth 1 2>&1 | tee -a logs/trees.log
+          git -C uefi-sheng rev-parse --short HEAD | tee -a logs/trees.log
+
+      - name: 解本机专有文件
+        env:
+          AGE_IDENTITY: ${{ secrets.AGE_IDENTITY }}
+        run: |
+          set -eo pipefail
+          test -n "$AGE_IDENTITY"
+          printf '%s\n' "$AGE_IDENTITY" > "$RUNNER_TEMP/age.key"
+          mkdir -p device/.cache/firmware/dtb
+          base64 --decode device/.ci-sealed/dtb_006.dtb.age.b64 | age -d -i "$RUNNER_TEMP/age.key" > device/.cache/firmware/dtb/006.dtb
+          shasum -a 256 device/.cache/firmware/dtb/006.dtb | tee logs/sealed.log
+
+      - name: 改 pin
+        run: |
+          set -eo pipefail
+          python3 device/.github/ci/patch-pins.py 2>&1 | tee logs/pins.log
+
+      - name: local.toml
+        run: |
+          set -eo pipefail
+          printf '[[source]]\nkind = "refer"\nname = "edk2"\nlocal = "../uefi-sheng/Mu_Basecore"\n' > device/local.toml
+
+      - name: 编固件
+        run: |
+          set -eo pipefail
+          export CLANG_BIN="$(brew --prefix llvm)/bin"
+          ls "$CLANG_BIN" | head -40 | tee logs/clang.log
+          python3 device/scripts/build-tb321fu-firmware.py \
+            --unixnu "$PWD/UniXNU" --uefi "$PWD/uefi-sheng" \
+            --record "$PWD/out/firmware" --revision "ci-${{ github.run_number }}" 2>&1 | tee logs/firmware.log
+
+      - name: AVB 测试键
+        run: |
+          set -eo pipefail
+          curl -fsSL 'https://android.googlesource.com/platform/external/avb/+/refs/heads/main/test/data/testkey_rsa4096.pem?format=TEXT' \
+            | base64 --decode > avb-testkey.pem
+          openssl rsa -in avb-testkey.pem -check -noout 2>&1 | tee logs/avb.log
+
+      - name: 组 boot.img
+        run: |
+          set -eo pipefail
+          python3 device/scripts/build-tb321fu-bootimg.py \
+            --unixnu "$PWD/UniXNU" --uefi "$PWD/uefi-sheng" \
+            --firmware "$PWD/out/firmware" --ramdisk none \
+            --avb-key "$PWD/avb-testkey.pem" --out "$PWD/out/boot.img" 2>&1 | tee logs/bootimg.log
+          gzip -9 -c out/boot.img > out/boot.img.gz
+          ls -l out/boot.img out/boot.img.gz | tee -a logs/bootimg.log
+
+      - name: 发布
+        if: always()
+        run: |
+          set -eo pipefail
+          cp -a logs/. publish/logs/ || true
+          cp -a out/. publish/out/ 2>/dev/null || true
+          git -C device status --porcelain > publish/device-status.txt || true
+          printf 'run %s / sha %s\n' "${{ github.run_number }}" "${{ github.sha }}" > publish/RUN.txt
+          git config --global user.email ci@invalid
+          git config --global user.name ci
+          git clone --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" pub
+          cd pub
+          git checkout --orphan ci-out
+          git rm -rf . > /dev/null 2>&1 || true
+          cp -a ../publish/. .
+          git add -A
+          git commit -m "ci out ${{ github.run_number }}"
+          git push -f origin HEAD:ci-out
