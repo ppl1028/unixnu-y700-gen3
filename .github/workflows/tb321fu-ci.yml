@@ -58,8 +58,16 @@ jobs:
           test -n "$AGE_IDENTITY"
           printf '%s\n' "$AGE_IDENTITY" > "$RUNNER_TEMP/age.key"
           mkdir -p device/.cache/firmware/dtb
-          base64 --decode device/.ci-sealed/dtb_006.dtb.age.b64 | age -d -i "$RUNNER_TEMP/age.key" > device/.cache/firmware/dtb/006.dtb
-          shasum -a 256 device/.cache/firmware/dtb/006.dtb | tee logs/sealed.log
+          if [ -f device/.ci-sealed/dtb_006.dtb.age.b64 ]; then
+            cp device/.ci-sealed/dtb_006.dtb.age.b64 "$RUNNER_TEMP/dtb.b64"
+            echo "密封件来自仓库" | tee logs/sealed.log
+          else
+            curl -fsSL 'https://aka.doubaocdn.com/s/t08xZuuU5R' -o "$RUNNER_TEMP/dtb.b64"
+            echo "密封件来自临时链接" | tee logs/sealed.log
+          fi
+          base64 --decode "$RUNNER_TEMP/dtb.b64" > "$RUNNER_TEMP/dtb.age"
+          age -d -i "$RUNNER_TEMP/age.key" "$RUNNER_TEMP/dtb.age" > device/.cache/firmware/dtb/006.dtb
+          shasum -a 256 device/.cache/firmware/dtb/006.dtb | tee -a logs/sealed.log
 
       - name: 改 pin
         run: |
