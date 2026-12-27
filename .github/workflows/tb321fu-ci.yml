@@ -8,6 +8,9 @@ on:
   push:
     branches: [main]
     paths: ['.ci-trigger']
+  # macOS runner 经常因容量排不上队，每 20 分钟自动重试一次，直到拿到机器
+  schedule:
+    - cron: '*/20 * * * *'
 
 permissions:
   contents: write
@@ -45,12 +48,16 @@ jobs:
           pin=$(python3 -c 'import tomllib;print(tomllib.load(open("device/upstream.toml","rb"))["unixnu"]["commit"])')
           upin=$(python3 -c 'import tomllib;print(tomllib.load(open("device/upstream.toml","rb"))["uefi"]["commit"])')
           echo "unixnu $pin / uefi $upin"
-          git clone --filter=blob:none https://github.com/UniXNU/UniXNU.git UniXNU
-          git -C UniXNU checkout "$pin"
-          git -C UniXNU submodule update --init --recursive --depth 1
-          git clone https://github.com/UniXNU/uefi-sheng.git uefi-sheng
-          git -C uefi-sheng checkout "$upin"
-          git -C uefi-sheng submodule update --init --recursive --depth 1
+          if [ -d UniXNU/.git ]; then echo "UniXNU 已存在"; else
+            git clone --filter=blob:none https://github.com/UniXNU/UniXNU.git UniXNU
+            git -C UniXNU checkout "$pin"
+            git -C UniXNU submodule update --init --recursive --depth 1
+          fi
+          if [ -d uefi-sheng/.git ]; then echo "uefi-sheng 已存在"; else
+            git clone https://github.com/UniXNU/uefi-sheng.git uefi-sheng
+            git -C uefi-sheng checkout "$upin"
+            git -C uefi-sheng submodule update --init --recursive --depth 1
+          fi
           git -C uefi-sheng rev-parse --short HEAD
 
       - name: 取本机 DTB
