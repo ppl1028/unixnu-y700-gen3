@@ -33,8 +33,8 @@ jobs:
         run: |
           set -eo pipefail
           mkdir -p logs out publish
-          brew install age llvm lld dtc cmake ninja nasm mtools coreutils 2>&1 | tee logs/brew.log
-          brew list --versions age llvm dtc cmake ninja nasm mtools | tee -a logs/brew.log
+          brew install llvm lld dtc cmake ninja nasm mtools coreutils 2>&1 | tee logs/brew.log
+          brew list --versions llvm dtc cmake ninja nasm mtools | tee -a logs/brew.log
 
       - name: 取树
         run: |
@@ -50,24 +50,19 @@ jobs:
           git -C uefi-sheng submodule update --init --recursive --depth 1 2>&1 | tee -a logs/trees.log
           git -C uefi-sheng rev-parse --short HEAD | tee -a logs/trees.log
 
-      - name: 解本机专有文件
-        env:
-          AGE_IDENTITY: ${{ secrets.AGE_IDENTITY }}
+      - name: 取本机 DTB
         run: |
           set -eo pipefail
-          test -n "$AGE_IDENTITY"
-          printf '%s\n' "$AGE_IDENTITY" > "$RUNNER_TEMP/age.key"
           mkdir -p device/.cache/firmware/dtb
-          if [ -f device/.ci-sealed/dtb_006.dtb.age.b64 ]; then
-            cp device/.ci-sealed/dtb_006.dtb.age.b64 "$RUNNER_TEMP/dtb.b64"
-            echo "密封件来自仓库" | tee logs/sealed.log
+          if [ -f device/.cache/firmware/dtb/006.dtb ]; then
+            echo "仓库里已有 006.dtb" | tee logs/dtb.log
           else
-            curl -fsSL 'https://aka.doubaocdn.com/s/t08xZuuU5R' -o "$RUNNER_TEMP/dtb.b64"
-            echo "密封件来自临时链接" | tee logs/sealed.log
+            curl -fsSL 'https://aka.doubaocdn.com/s/PbbAXlSvBm' -o "$RUNNER_TEMP/dtb.b64"
+            base64 --decode "$RUNNER_TEMP/dtb.b64" > device/.cache/firmware/dtb/006.dtb
+            echo "006.dtb 来自本机上传" | tee logs/dtb.log
           fi
-          base64 --decode "$RUNNER_TEMP/dtb.b64" > "$RUNNER_TEMP/dtb.age"
-          age -d -i "$RUNNER_TEMP/age.key" "$RUNNER_TEMP/dtb.age" > device/.cache/firmware/dtb/006.dtb
-          shasum -a 256 device/.cache/firmware/dtb/006.dtb | tee -a logs/sealed.log
+          shasum -a 256 device/.cache/firmware/dtb/006.dtb | tee -a logs/dtb.log
+          test "$(shasum -a 256 device/.cache/firmware/dtb/006.dtb | cut -d' ' -f1)" = "5a371e2f7bf02524113457ff42f134798f1390da880f44632278ab7c1d66bf5b" | tee -a logs/dtb.log
 
       - name: 改 pin
         run: |
