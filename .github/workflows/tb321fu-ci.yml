@@ -1,5 +1,5 @@
 # 本机 TB321FU（ZUXOS 1.5.10.184 / Android 16）的 macOS 移植 CI
-# 只做 Windows 上做不了的那一半：编 UEFI 固件 + 组 stage 1 的 boot 镜像。
+# stage 1 = UEFI 固件 + boot 镜像，不涉苹果体系、不需 Xcode，故用容量充裕的 macos-15。
 # 产物和日志都推到 ci-out 分支，本机直接拉。
 name: tb321fu-ci
 
@@ -8,7 +8,6 @@ on:
   push:
     branches: [main]
     paths: ['.ci-trigger']
-  # macOS runner 经常因容量排不上队，每 20 分钟自动重试一次，直到拿到机器
   schedule:
     - cron: '*/20 * * * *'
 
@@ -21,10 +20,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
-    timeout-minutes: 180
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    runs-on: macos-15
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,6 +34,7 @@ jobs:
           mkdir -p logs out publish
           exec > >(tee -a logs/brew.log) 2>&1
           set -exo pipefail
+          uname -m
           brew install llvm lld dtc cmake ninja nasm mtools coreutils
           brew list --versions llvm dtc cmake ninja nasm mtools
 
@@ -48,16 +46,12 @@ jobs:
           pin=$(python3 -c 'import tomllib;print(tomllib.load(open("device/upstream.toml","rb"))["unixnu"]["commit"])')
           upin=$(python3 -c 'import tomllib;print(tomllib.load(open("device/upstream.toml","rb"))["uefi"]["commit"])')
           echo "unixnu $pin / uefi $upin"
-          if [ -d UniXNU/.git ]; then echo "UniXNU 已存在"; else
-            git clone --filter=blob:none https://github.com/UniXNU/UniXNU.git UniXNU
-            git -C UniXNU checkout "$pin"
-            git -C UniXNU submodule update --init --recursive --depth 1
-          fi
-          if [ -d uefi-sheng/.git ]; then echo "uefi-sheng 已存在"; else
-            git clone https://github.com/UniXNU/uefi-sheng.git uefi-sheng
-            git -C uefi-sheng checkout "$upin"
-            git -C uefi-sheng submodule update --init --recursive --depth 1
-          fi
+          git clone --filter=blob:none https://github.com/UniXNU/UniXNU.git UniXNU
+          git -C UniXNU checkout "$pin"
+          git -C UniXNU submodule update --init --recursive --depth 1
+          git clone https://github.com/UniXNU/uefi-sheng.git uefi-sheng
+          git -C uefi-sheng checkout "$upin"
+          git -C uefi-sheng submodule update --init --recursive --depth 1
           git -C uefi-sheng rev-parse --short HEAD
 
       - name: 取本机 DTB
@@ -125,7 +119,7 @@ jobs:
           cp -a logs/. publish/logs/ || true
           cp -a out/. publish/out/ 2>/dev/null || true
           git -C device status --porcelain > publish/device-status.txt || true
-          printf 'run %s / sha %s\n' "${{ github.run_number }}" "${{ github.sha }}" > publish/RUN.txt
+          printf 'run %s / sha %s / runner %s\n' "${{ github.run_number }}" "${{ github.sha }}" "${{ runner.name }}" > publish/RUN.txt
           git config --global user.email ci@invalid
           git config --global user.name ci
           git clone --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" pub
