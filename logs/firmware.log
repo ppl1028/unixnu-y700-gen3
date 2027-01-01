@@ -1,0 +1,61 @@
+++ brew --prefix llvm
++ export CLANG_BIN=/opt/homebrew/opt/llvm/bin
++ CLANG_BIN=/opt/homebrew/opt/llvm/bin
++ ls /opt/homebrew/opt/llvm/bin
++ head -40
+amdgpu-arch
+analyze-build
+clang
+clang-23
+clang-apply-replacements
+clang-change-namespace
+clang-check
+clang-cl
+clang-cpp
+clang-doc
+clang-extdef-mapping
+clang-format
+clang-include-cleaner
+clang-include-fixer
+clang-installapi
+clang-linker-wrapper
+clang-move
+clang-nvlink-wrapper
+clang-offload-bundler
+clang-offload-packager
+clang-query
+clang-refactor
+clang-reorder-fields
+clang-repl
+clang-scan-deps
+clang-ssaf-analyzer
+clang-ssaf-format
+clang-ssaf-linker
+clang-sycl-linker
+clang-tblgen
+clang-tidy
+clang++
+clangd
+clangd-xpc-test-client
+count
+diagtool
+dsymutil
+FileCheck
+find-all-symbols
+git-clang-format
++ python3 device/scripts/build-tb321fu-firmware.py --unixnu /Users/runner/work/unixnu-y700-gen3/unixnu-y700-gen3/UniXNU --uefi /Users/runner/work/unixnu-y700-gen3/unixnu-y700-gen3/uefi-sheng --record /Users/runner/work/unixnu-y700-gen3/unixnu-y700-gen3/out/firmware --revision ci-22
+== fetch https://github.com/loolooc/UniXNU-sm8650-common 0ecf7ae0e65e
++ git -C /Users/runner/work/unixnu-y700-gen3/unixnu-y700-gen3/UniXNU/out/feeds/UniXNU-sm8650-common-0d4772a0 fetch -q --depth 1 origin 0ecf7ae0e65eae5f1771edf2c94d93b09b3cf0ef
+fatal: could not read Username for 'https://github.com': Device not configured
+unixnu: git failed (128)
+Traceback (most recent call last):
+  File "/Users/runner/work/unixnu-y700-gen3/unixnu-y700-gen3/device/scripts/build-tb321fu-firmware.py", line 119, in <module>
+    main()
+    ~~~~^^
+  File "/Users/runner/work/unixnu-y700-gen3/unixnu-y700-gen3/device/scripts/build-tb321fu-firmware.py", line 82, in main
+    subprocess.run(driver + ['fetch', 'sm8650', 'XnuPrelink'] + common, check=True, cwd=args.unixnu)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.3/Frameworks/Python.framework/Versions/3.15/lib/python3.15/subprocess.py", line 722, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command ['/opt/homebrew/opt/python@3.15/bin/python3.15', '/Users/runner/work/unixnu-y700-gen3/unixnu-y700-gen3/UniXNU/unixnu', 'fetch', 'sm8650', 'XnuPrelink', '-D', '/Users/runner/work/unixnu-y700-gen3/unixnu-y700-gen3/device', '--os', 'macos-27.3-26C5035r'] returned non-zero exit status 1.

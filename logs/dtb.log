@@ -1,0 +1,13 @@
++ mkdir -p device/.cache/firmware/dtb
+++ curl -sSL -A Mozilla/5.0 -w '%{http_code}' -o /Users/runner/work/_temp/dtb.b64 https://aka.doubaocdn.com/s/PbbAXlSvBm
++ code=200
+++ wc -c
++ echo 'http 200 bytes   787048'
+http 200 bytes   787048
++ test 200 = 200
++ python3 -c 'import base64,sys;open(sys.argv[2],"wb").write(base64.b64decode(open(sys.argv[1],"rb").read()))' /Users/runner/work/_temp/dtb.b64 device/.cache/firmware/dtb/006.dtb
++ shasum -a 256 device/.cache/firmware/dtb/006.dtb
+5a371e2f7bf02524113457ff42f134798f1390da880f44632278ab7c1d66bf5b  device/.cache/firmware/dtb/006.dtb
+++ shasum -a 256 device/.cache/firmware/dtb/006.dtb
+++ cut '-d ' -f1
++ test 5a371e2f7bf02524113457ff42f134798f1390da880f44632278ab7c1d66bf5b = 5a371e2f7bf02524113457ff42f134798f1390da880f44632278ab7c1d66bf5b
